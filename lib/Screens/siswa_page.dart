@@ -16,13 +16,14 @@ class _SiswaPageState extends State<SiswaPage> {
   DateTime _focusedDay = DateTime.now();
   DateTime _selectedDay = DateTime.now();
 
-  List<dynamic> _allSiswa = [];
   List<dynamic> _filteredSiswa = [];
   Map<String, int> _pelanggaranCount = {}; 
   Map<String, int> _prestasiCount = {};
 
   String _searchQuery = "";
   final Set<String> _expandedLetters = {};
+
+  bool _isLoading = false;
 
   @override
   void initState() {
@@ -31,67 +32,75 @@ class _SiswaPageState extends State<SiswaPage> {
   }
 
   Future<void> _fetchData() async {
+    if (!mounted) return;
+    setState(() => _isLoading = true);
+    
     final dateStr = DateFormat('yyyy-MM-dd').format(_selectedDay);
     try {
-      // 1. Ambil data semua siswa (untuk referensi dasar)
-      final resSiswa = await Supabase.instance.client
-          .from('siswa')
-          .select()
-          .order('nama_lengkap', ascending: true);
-      
-      // 2. Ambil total pelanggaran per siswa (L) pada tanggal terpilih
-      Map<String, int> pCount = {};
-      try {
-        final resPelanggaran = await Supabase.instance.client
-            .from('pelanggaran')
+      // Fetch data secara paralel untuk efisiensi
+      final results = await Future.wait([
+        Supabase.instance.client
+            .from('siswa')
             .select()
-            .eq('tanggal_input', dateStr);
-
-        for (var p in resPelanggaran) {
-          String? sKey = p['nisn']?.toString() ?? p['siswa_id']?.toString() ?? p['id_siswa']?.toString() ?? p['siswa']?.toString();
-          if (sKey != null) {
-            pCount[sKey] = (pCount[sKey] ?? 0) + 1;
-          }
-        }
-      } catch (e) {
-        debugPrint("Error fetching pelanggaran: $e");
-      }
-
-      // 3. Ambil total prestasi per siswa (P) pada tanggal terpilih
-      Map<String, int> prCount = {};
-      try {
-        final resPrestasi = await Supabase.instance.client
+            .order('nama_lengkap', ascending: true),
+        Supabase.instance.client
+            .from('pelanggaran_siswa')
+            .select('*')
+            .gte('tanggal', '$dateStr 00:00:00')
+            .lte('tanggal', '$dateStr 23:59:59'),
+        Supabase.instance.client
             .from('prestasi_siswa')
-            .select()
-            .eq('tanggal', dateStr);
+            .select('*')
+            .gte('tanggal', '$dateStr 00:00:00')
+            .lte('tanggal', '$dateStr 23:59:59'),
+      ]);
 
-        for (var p in resPrestasi) {
-          String? sKey = p['nisn']?.toString() ?? p['siswa_id']?.toString() ?? p['id_siswa']?.toString() ?? p['siswa']?.toString();
-          if (sKey != null) {
-            prCount[sKey] = (prCount[sKey] ?? 0) + 1;
-          }
+      final resSiswa = results[0] as List<dynamic>;
+      final resPelanggaran = results[1] as List<dynamic>;
+      final resPrestasi = results[2] as List<dynamic>;
+
+      // Map Pelanggaran (L)
+      Map<String, int> pCount = {};
+      for (var p in resPelanggaran) {
+        // Prioritaskan NISN sebagai basis relasi baru, lalu fallback ke siswa_id
+        String? sKey = p['nisn']?.toString() ?? p['siswa_id']?.toString() ?? p['id_siswa']?.toString();
+        if (sKey != null) {
+          sKey = sKey.trim();
+          if (sKey.isNotEmpty) pCount[sKey] = (pCount[sKey] ?? 0) + 1;
         }
-      } catch (e) {
-        debugPrint("Error fetching prestasi: $e");
       }
 
-      setState(() {
-        _allSiswa = resSiswa;
-        _pelanggaranCount = pCount;
-        _prestasiCount = prCount;
-        
-        // Tampilkan semua siswa, tapi tetap dukung fitur pencarian
-        _filteredSiswa = resSiswa.where((s) {
-          if (_searchQuery.isEmpty) return true;
+      // Map Prestasi (P)
+      Map<String, int> prCount = {};
+      for (var p in resPrestasi) {
+        // Prioritaskan NISN sebagai basis relasi baru, lalu fallback ke siswa_id
+        String? sKey = p['nisn']?.toString() ?? p['siswa_id']?.toString() ?? p['id_siswa']?.toString();
+        if (sKey != null) {
+          sKey = sKey.trim();
+          if (sKey.isNotEmpty) prCount[sKey] = (prCount[sKey] ?? 0) + 1;
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _pelanggaranCount = pCount;
+          _prestasiCount = prCount;
           
-          final nama = (s['nama_lengkap'] ?? '').toLowerCase();
-          final nisn = (s['nisn'] ?? '').toLowerCase();
-          final kelas = (s['kelas'] ?? '').toLowerCase();
-          return nama.contains(_searchQuery) || nisn.contains(_searchQuery) || kelas.contains(_searchQuery);
-        }).toList();
-      });
+          // Tampilkan semua siswa, tapi tetap dukung fitur pencarian
+          _filteredSiswa = resSiswa.where((s) {
+            if (_searchQuery.isEmpty) return true;
+            
+            final nama = (s['nama_lengkap'] ?? '').toLowerCase();
+            final nisn = (s['nisn'] ?? '').toLowerCase();
+            final kelas = (s['kelas'] ?? '').toLowerCase();
+            return nama.contains(_searchQuery) || nisn.contains(_searchQuery) || kelas.contains(_searchQuery);
+          }).toList();
+          _isLoading = false;
+        });
+      }
     } catch (e) {
       debugPrint("Error fetching data: $e");
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -131,9 +140,18 @@ class _SiswaPageState extends State<SiswaPage> {
         elevation: 0,
         leading: Padding(
           padding: const EdgeInsets.only(left: 10),
-          child: IconButton(
-            icon: const Icon(Icons.arrow_back_ios, color: Colors.black, size: 40),
-            onPressed: () => Navigator.pop(context),
+          child: Center(
+            child: GestureDetector(
+              onTap: () => Navigator.pop(context),
+              child: Container(
+                padding: const EdgeInsets.all(5),
+                decoration: const BoxDecoration(
+                  color: Color(0xFF001942), // Biru gelap
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.arrow_back_ios_new, color: Colors.white, size: 25),
+              ),
+            ),
           ),
         ),
         title: const Column(
@@ -155,23 +173,25 @@ class _SiswaPageState extends State<SiswaPage> {
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 15),
-            child: Container(
-              decoration: BoxDecoration(
-                border: Border.all(color: Colors.black, width: 2),
-                borderRadius: BorderRadius.circular(5),
-              ),
-              child: IconButton(
-                icon: const Icon(Icons.add, color: Colors.black, size: 30),
-                onPressed: () async {
-                  final refresh = await Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const TambahSiswaPage(),
-                    ),
-                  );
-                  if (refresh == true) _fetchData();
-                },
+            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 15),
+            child: GestureDetector(
+              onTap: () async {
+                final refresh = await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const TambahSiswaPage(),
+                  ),
+                );
+                if (refresh == true) _fetchData();
+              },
+              child: Container(
+                width: 40,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  border: Border.all(color: Colors.black87, width: 2),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(Icons.add, color: Colors.black87, size: 28),
               ),
             ),
           ),
@@ -256,6 +276,8 @@ class _SiswaPageState extends State<SiswaPage> {
                   // Opsi: Bisa juga fetch data jika ingin hari pertama di minggu tersebut terpilih
                 },
                 calendarStyle: const CalendarStyle(
+                  defaultDecoration: BoxDecoration(shape: BoxShape.circle),
+                  weekendDecoration: BoxDecoration(shape: BoxShape.circle),
                   defaultTextStyle: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
                   weekendTextStyle: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 14),
                   selectedDecoration: BoxDecoration(
@@ -304,24 +326,26 @@ class _SiswaPageState extends State<SiswaPage> {
 
             // --- DAFTAR ABJAD ---
             Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                itemCount: letters.length,
-                itemBuilder: (context, index) {
-                  String letter = letters[index];
-                  bool isExpanded = _expandedLetters.contains(letter);
-                  List<dynamic> siswaList = groupedData[letter]!;
+              child: _isLoading 
+                ? const Center(child: CircularProgressIndicator(color: Colors.white))
+                : ListView.builder(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    itemCount: letters.length,
+                    itemBuilder: (context, index) {
+                      String letter = letters[index];
+                      bool isExpanded = _expandedLetters.contains(letter);
+                      List<dynamic> siswaList = groupedData[letter]!;
 
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildLetterHeader(letter, isExpanded),
-                      if (isExpanded)
-                        ...siswaList.map((siswa) => _buildSiswaCard(siswa)).toList(),
-                    ],
-                  );
-                },
-              ),
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildLetterHeader(letter, isExpanded),
+                          if (isExpanded)
+                            ...siswaList.map((siswa) => _buildSiswaCard(siswa)),
+                        ],
+                      );
+                    },
+                  ),
             ),
           ],
         ),
@@ -358,42 +382,46 @@ class _SiswaPageState extends State<SiswaPage> {
   }
 
   Widget _buildLetterHeader(String letter, bool isExpanded) {
-    return InkWell(
+    return GestureDetector(
       onTap: () {
         setState(() {
-          isExpanded ? _expandedLetters.remove(letter) : _expandedLetters.add(letter);
+          if (isExpanded) {
+            _expandedLetters.remove(letter);
+          } else {
+            _expandedLetters.add(letter);
+          }
         });
       },
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.symmetric(vertical: 10),
         child: Row(
           children: [
             Text(
               letter,
               style: const TextStyle(
-                fontSize: 20,
+                fontSize: 22,
                 fontWeight: FontWeight.bold,
                 color: Colors.black,
               ),
             ),
-            const SizedBox(width: 5),
+            const SizedBox(width: 10),
             Expanded(
               child: CustomPaint(
                 painter: DottedLinePainter(),
                 child: const SizedBox(height: 1),
               ),
             ),
-            const SizedBox(width: 5),
+            const SizedBox(width: 10),
             Container(
-              padding: const EdgeInsets.all(2),
+              padding: const EdgeInsets.all(4),
               decoration: const BoxDecoration(
                 color: Colors.white,
                 shape: BoxShape.circle,
               ),
               child: Icon(
-                isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
-                color: Colors.black54,
-                size: 20,
+                isExpanded ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_up,
+                color: Colors.black87,
+                size: 22,
               ),
             ),
           ],
@@ -402,24 +430,20 @@ class _SiswaPageState extends State<SiswaPage> {
     );
   }
   Widget _buildSiswaCard(dynamic siswa) {
-    String nisn = (siswa['nisn'] ?? "").toString();
-    int totalL = _pelanggaranCount[nisn] ?? 0;
-    int totalP = _prestasiCount[nisn] ?? 0;
+    String nisn = (siswa['nisn'] ?? "").toString().trim();
+    String sid = (siswa['id'] ?? "").toString().trim(); // UUID or ID
+    
+    // Ambil count dengan mencoba beberapa kunci yang mungkin digunakan di tabel relasi
+    int totalL = _pelanggaranCount[nisn] ?? _pelanggaranCount[sid] ?? 0;
+    int totalP = _prestasiCount[nisn] ?? _prestasiCount[sid] ?? 0;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.85),
+        color: Colors.white.withValues(alpha: 0.7),
         borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: Colors.black, width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.1),
-            blurRadius: 5,
-            offset: const Offset(0, 3),
-          )
-        ],
+        border: Border.all(color: Colors.black87, width: 1.5),
       ),
       child: Row(
         children: [
@@ -428,25 +452,26 @@ class _SiswaPageState extends State<SiswaPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  "${siswa['nama_lengkap']} (${siswa['kelas']})",
+                  "${siswa['nama_lengkap']} (${siswa['kelas'] ?? '-'})",
                   style: const TextStyle(
                     fontWeight: FontWeight.bold,
-                    fontSize: 16,
+                    fontSize: 15,
+                    color: Colors.black,
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 5),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      "NISN: ${siswa['nisn'] ?? "-"}",
-                      style: const TextStyle(fontSize: 14, color: Colors.black87),
+                      nisn.isNotEmpty ? nisn : "NISN Siswa",
+                      style: const TextStyle(fontSize: 13, color: Colors.black87),
                     ),
                     Text(
                       "L: $totalL  P: $totalP",
                       style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
                         color: Colors.black87,
                       ),
                     ),
@@ -456,9 +481,8 @@ class _SiswaPageState extends State<SiswaPage> {
             ),
           ),
           const SizedBox(width: 10),
-          IconButton(
-            icon: const Icon(Icons.arrow_circle_right_outlined, color: Colors.blueGrey, size: 35),
-            onPressed: () async {
+          GestureDetector(
+            onTap: () async {
               final refresh = await Navigator.push(
                 context,
                 MaterialPageRoute(
@@ -467,34 +491,17 @@ class _SiswaPageState extends State<SiswaPage> {
               );
               if (refresh == true) _fetchData();
             },
+            child: const CircleAvatar(
+              backgroundColor: Colors.black,
+              radius: 18,
+              child: Icon(Icons.arrow_forward, color: Colors.white, size: 20),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Future<void> _confirmDeleteSiswa(dynamic siswa) async {
-    bool confirm = await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text("Hapus Data"),
-        content: Text("Hapus data ${siswa['nama_lengkap']}?"),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text("Batal")),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text("Hapus", style: TextStyle(color: Colors.red))),
-        ],
-      ),
-    ) ?? false;
-
-    if (confirm) {
-      try {
-        await Supabase.instance.client.from('siswa').delete().eq('id', siswa['id']);
-        _fetchData();
-      } catch (e) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Gagal hapus: $e")));
-      }
-    }
-  }
 }
 
 class DottedLinePainter extends CustomPainter {

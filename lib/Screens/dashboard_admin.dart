@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:kareba/Screens/edit_profile_page.dart';
 import 'package:kareba/Screens/logout.dart';
 import 'package:kareba/Screens/siswa_page.dart';
+import 'package:kareba/Screens/sarpras_page.dart';
 
 class DashboardAdmin extends StatefulWidget {
   const DashboardAdmin({super.key});
@@ -67,22 +68,17 @@ class _DashboardAdminState extends State<DashboardAdmin> {
         "${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}";
 
     try {
-      // 1. Query Pelanggaran (Pastikan nama kolom di tabel ini juga benar)
+      // 1. Query Pelanggaran Siswa
       final resPelanggaran = await Supabase.instance.client
-          .from('pelanggaran')
-          .select()
-          .eq('tanggal_input', dateStr)
-          .count(CountOption.exact);
+          .from('pelanggaran_siswa')
+          .select('id')
+          .eq('tanggal', dateStr);
 
-      // 2. PERBAIKAN: Ganti 'tanggal_input' menjadi 'tanggal'
+      // 2. Query Prestasi Siswa
       final resPrestasi = await Supabase.instance.client
           .from('prestasi_siswa')
-          .select()
-          .eq(
-            'tanggal',
-            dateStr,
-          ) // <--- Diubah dari 'tanggal_input' ke 'tanggal'
-          .count(CountOption.exact);
+          .select('id')
+          .eq('tanggal', dateStr);
 
       // 3. Query Sarpras
       final resPerbaikan = await Supabase.instance.client
@@ -106,8 +102,8 @@ class _DashboardAdminState extends State<DashboardAdmin> {
 
       if (mounted) {
         setState(() {
-          countPelanggaran = resPelanggaran.count;
-          countPrestasi = resPrestasi.count; // Data dari tabel prestasi_siswa
+          countPelanggaran = (resPelanggaran as List).length;
+          countPrestasi = (resPrestasi as List).length;
           countPerluPerbaikan = resPerbaikan.count;
           countDiproses = resDiproses.count;
           countSelesai = resSelesai.count;
@@ -170,7 +166,9 @@ class _DashboardAdminState extends State<DashboardAdmin> {
                                       title: "Pelanggaran",
                                       color: const Color(0xFFFF6B6B),
                                       icon: Icons.campaign_outlined,
-                                      onTap: () {},
+                                      onTap: () {
+                                        Navigator.push(context, MaterialPageRoute(builder: (context) => const SiswaPage()));
+                                      },
                                     ),
                                     const SizedBox(height: 12),
                                     _buildDashboardCard(
@@ -180,7 +178,9 @@ class _DashboardAdminState extends State<DashboardAdmin> {
                                       title: "Prestasi",
                                       color: const Color(0xFFFFD93D),
                                       icon: Icons.workspace_premium_outlined,
-                                      onTap: () {},
+                                      onTap: () {
+                                        Navigator.push(context, MaterialPageRoute(builder: (context) => const SiswaPage()));
+                                      },
                                     ),
                                   ],
                                 ),
@@ -493,14 +493,11 @@ class _DashboardAdminState extends State<DashboardAdmin> {
         children: [
           _buildPopupItem(Icons.people_outline, "Siswa", () {
             setState(() => _isMenuOpen = false);
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (context) => const SiswaPage()),
-            );
+            Navigator.push(context, MaterialPageRoute(builder: (context) => const SiswaPage()));
           }),
           _buildPopupItem(Icons.inventory_2_outlined, "Sarpras", () {
             setState(() => _isMenuOpen = false);
-            // Navigasi ke halaman sarpras
+            Navigator.push(context, MaterialPageRoute(builder: (context) => const SarprasListPage()));
           }),
 
           // --- KEMBALIKAN FUNGSI LOGOUT SEBELUMNYA ---

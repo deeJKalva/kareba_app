@@ -48,7 +48,7 @@ class _SplashScreenState extends State<SplashScreen> {
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 colors: [
-                  Colors.black.withOpacity(0.2),
+                  Colors.black.withValues(alpha: 0.2),
                   Colors.transparent,
                 ],
                 begin: Alignment.bottomCenter,

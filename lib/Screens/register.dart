@@ -67,10 +67,12 @@ Future<void> _registerUser() async {
       }
     }
   } catch (e) {
-    if (mounted) Navigator.pop(context); // Tutup loading
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Gagal: $e'), backgroundColor: Colors.red),
-    );
+    if (mounted) {
+      Navigator.pop(context); // Tutup loading
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal: $e'), backgroundColor: Colors.red),
+      );
+    }
   }
 }
 

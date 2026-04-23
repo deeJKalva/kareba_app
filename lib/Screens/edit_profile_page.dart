@@ -72,11 +72,6 @@ class _EditProfilePageState extends State<EditProfilePage> {
             fileOptions: const FileOptions(cacheControl: '3600', upsert: true),
           );
 
-      // 3. Dapatkan URL Publik
-      final String publicUrl = _supabase.storage
-          .from('profil_images')
-          .getPublicUrl(fileName);
-
       // 4. Update tabel profiles dengan link foto baru
       await _supabase
           .from('profiles')

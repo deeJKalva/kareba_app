@@ -2,7 +2,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:intl/intl.dart';
 
 class TambahSiswaPage extends StatefulWidget {
   const TambahSiswaPage({super.key});
@@ -20,7 +19,6 @@ class _TambahSiswaPageState extends State<TambahSiswaPage> {
   // Controllers
   final _namaController = TextEditingController();
   final _nisnController = TextEditingController();
-  final _waController = TextEditingController();
   final _alamatController = TextEditingController();
   final _namaAyahController = TextEditingController();
   final _pekerjaanAyahController = TextEditingController();
@@ -34,9 +32,6 @@ class _TambahSiswaPageState extends State<TambahSiswaPage> {
   DateTime? _tglMasuk;
   DateTime? _tglKeluar;
 
-  final List<String> _listKelas = ['X-1', 'X-2', 'XI-1', 'XI-2', 'XII-1', 'XII-2'];
-  final List<String> _listStatus = ['Aktif', 'Lulus', 'Pindah', 'Keluar'];
-
   Future<void> _pickImage(ImageSource source) async {
     final pickedFile = await _picker.pickImage(
       source: source,
@@ -47,38 +42,22 @@ class _TambahSiswaPageState extends State<TambahSiswaPage> {
     }
   }
 
-  Future<void> _selectDate(BuildContext context, bool isMasuk) async {
-    final DateTime? picked = await showDatePicker(
-      context: context,
-      initialDate: DateTime.now(),
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
-    );
-    if (picked != null) {
-      setState(() {
-        if (isMasuk) {
-          _tglMasuk = picked;
-        } else {
-          _tglKeluar = picked;
-        }
-      });
-    }
-  }
-
   Future<void> _simpanData() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isLoading = true);
 
     try {
       String? fotoUrl;
+      // 1. Upload Gambar jika ada
       if (_imageFile != null) {
         final fileName = 'siswa_${DateTime.now().millisecondsSinceEpoch}.jpg';
         await Supabase.instance.client.storage
-            .from('profil_images')
+            .from('profil_images') // Pastikan bucket ini ada di Supabase
             .upload(fileName, _imageFile!);
         fotoUrl = fileName;
       }
 
+      // 2. Insert ke Tabel Siswa
       await Supabase.instance.client.from('siswa').insert({
         'nama_lengkap': _namaController.text,
         'nisn': _nisnController.text,
@@ -100,12 +79,14 @@ class _TambahSiswaPageState extends State<TambahSiswaPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text("Data berhasil disimpan!")),
         );
-        Navigator.pop(context, true);
+        Navigator.pop(context, true); // Kembali dan beri sinyal refresh
       }
     } catch (e) {
       debugPrint("Error: $e");
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Gagal: $e")));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text("Gagal: $e")));
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -116,26 +97,19 @@ class _TambahSiswaPageState extends State<TambahSiswaPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        toolbarHeight: 80,
-        backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.black),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Row(
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Image.asset('assets/images/logo.png', height: 50, errorBuilder: (c, e, s) => const Icon(Icons.school, size: 50)),
-            const SizedBox(width: 10),
-            const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text("Tambah Siswa", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black)),
-                Text("Tahun Pelajaran 2026", style: TextStyle(fontSize: 12, color: Colors.black54)),
-              ],
+            Text(
+              "Tambah Siswa",
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
+            Text("Tahun Pelajaran 2026", style: TextStyle(fontSize: 12)),
           ],
         ),
+        backgroundColor: Colors.white,
+        foregroundColor: Colors.black,
+        elevation: 0,
       ),
       body: Container(
         width: double.infinity,
@@ -147,92 +121,91 @@ class _TambahSiswaPageState extends State<TambahSiswaPage> {
           ),
         ),
         child: _isLoading
-            ? const Center(child: CircularProgressIndicator(color: Colors.white))
+            ? const Center(
+                child: CircularProgressIndicator(color: Colors.white),
+              )
             : Form(
                 key: _formKey,
                 child: ListView(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                  padding: const EdgeInsets.all(20),
                   children: [
-                    // Profile Image
                     Center(
-                      child: Column(
-                        children: [
-                          CircleAvatar(
-                            radius: 60,
-                            backgroundColor: Colors.grey.shade400,
-                            backgroundImage: _imageFile != null ? FileImage(_imageFile!) : null,
-                            child: _imageFile == null
-                                ? const Icon(Icons.person, size: 80, color: Colors.white)
-                                : null,
-                          ),
-                          const SizedBox(height: 5),
-                          GestureDetector(
-                            onTap: () => _showImageSourceOptions(),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: Colors.transparent,
-                                border: Border.all(color: Colors.purple, width: 2),
-                                borderRadius: BorderRadius.circular(5),
-                              ),
-                              child: const Text("Upload Foto", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                      child: GestureDetector(
+                        onTap: () {
+                          showModalBottomSheet(
+                            context: context,
+                            builder: (ctx) => Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                ListTile(
+                                  leading: const Icon(Icons.camera_alt),
+                                  title: const Text("Kamera"),
+                                  onTap: () {
+                                    Navigator.pop(ctx);
+                                    _pickImage(ImageSource.camera);
+                                  },
+                                ),
+                                ListTile(
+                                  leading: const Icon(Icons.photo_library),
+                                  title: const Text("Galeri"),
+                                  onTap: () {
+                                    Navigator.pop(ctx);
+                                    _pickImage(ImageSource.gallery);
+                                  },
+                                ),
+                              ],
                             ),
-                          ),
-                        ],
+                          );
+                        },
+                        child: CircleAvatar(
+                          radius: 50,
+                          backgroundColor: Colors.grey.shade300,
+                          backgroundImage: _imageFile != null
+                              ? FileImage(_imageFile!)
+                              : null,
+                          child: _imageFile == null
+                              ? const Icon(
+                                  Icons.person,
+                                  size: 50,
+                                  color: Colors.black54,
+                                )
+                              : null,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    const Center(
+                      child: Text(
+                        "Upload Foto",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 20),
 
-                    // Nama Lengkap & NISN
-                    Row(
-                      children: [
-                        Expanded(child: _buildField("Nama Lengkap", _namaController, "Khadijah Kalva Fitri")),
-                        const SizedBox(width: 15),
-                        Expanded(child: _buildField("NISN", _nisnController, "1234567890")),
-                      ],
-                    ),
+                    _buildInput("Nama Lengkap", _namaController),
+                    _buildInput("NISN", _nisnController),
+                    _buildInput("Alamat", _alamatController),
+                    _buildInput("Nama Ayah", _namaAyahController),
+                    _buildInput("Pekerjaan Ayah", _pekerjaanAyahController),
+                    _buildInput("No. WA Ayah", _waAyahController),
+                    _buildInput("Nama Ibu", _namaIbuController),
+                    _buildInput("Pekerjaan Ibu", _pekerjaanIbuController),
+                    _buildInput("No. WA Ibu", _waIbuController),
 
-                    // Kelas & No. WA
-                    Row(
-                      children: [
-                        Expanded(child: _buildDropdownField("Kelas", _selectedKelas, _listKelas, (v) => setState(() => _selectedKelas = v))),
-                        const SizedBox(width: 15),
-                        Expanded(child: _buildField("No. WA", _waController, "085657114612")),
-                      ],
-                    ),
-
-                    _buildField("Alamat", _alamatController, "Jl. Merdeka, Kel. Bila, Kec. Lalabata"),
-
-                    // Ayah
-                    _buildField("Nama Ayah", _namaAyahController, "Abbas Bachrong"),
-                    _buildField("Pekerjaan Ayah", _pekerjaanAyahController, "Pensiunan insinyur"),
-                    _buildField("No. WA Ayah", _waAyahController, "-"),
-
-                    // Ibu
-                    _buildField("Nama Ibu", _namaIbuController, "Hj. St. Aisyah Bahruddin"),
-                    _buildField("Pekerjaan Ibu", _pekerjaanIbuController, "Pensiunan PNS"),
-                    _buildField("No. WA Ibu", _waIbuController, "082312347773"),
-
-                    // Status, Masuk, Keluar
-                    Row(
-                      children: [
-                        Expanded(child: _buildDropdownField("Status", _selectedStatus, _listStatus, (v) => setState(() => _selectedStatus = v))),
-                        const SizedBox(width: 10),
-                        Expanded(child: _buildDateField("Masuk", _tglMasuk, () => _selectDate(context, true))),
-                        const SizedBox(width: 10),
-                        Expanded(child: _buildDateField("Keluar", _tglKeluar, () => _selectDate(context, false))),
-                      ],
-                    ),
-
-                    const SizedBox(height: 30),
+                    const SizedBox(height: 20),
                     ElevatedButton(
                       onPressed: _simpanData,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF0D47A1),
                         padding: const EdgeInsets.symmetric(vertical: 15),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
-                      child: const Text("Simpan Data Siswa", style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+                      child: const Text(
+                        "Simpan Data Siswa",
+                        style: TextStyle(color: Colors.white, fontSize: 16),
+                      ),
                     ),
                     const SizedBox(height: 40),
                   ],
@@ -242,108 +215,35 @@ class _TambahSiswaPageState extends State<TambahSiswaPage> {
     );
   }
 
-  void _showImageSourceOptions() {
-    showModalBottomSheet(
-      context: context,
-      builder: (ctx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.camera_alt),
-            title: const Text("Kamera"),
-            onTap: () {
-              Navigator.pop(ctx);
-              _pickImage(ImageSource.camera);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.photo_library),
-            title: const Text("Galeri"),
-            onTap: () {
-              Navigator.pop(ctx);
-              _pickImage(ImageSource.gallery);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildField(String label, TextEditingController controller, String hint) {
+  Widget _buildInput(String label, TextEditingController controller) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text("$label: *", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black)),
+          Text(
+            "$label: *",
+            style: const TextStyle(
+              color: Colors.black87,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
           const SizedBox(height: 5),
           TextFormField(
             controller: controller,
             decoration: InputDecoration(
-              hintText: hint,
-              hintStyle: const TextStyle(color: Colors.grey, fontSize: 13),
               filled: true,
               fillColor: Colors.white,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(5), borderSide: BorderSide.none),
-            ),
-            validator: (v) => v!.isEmpty ? "Wajib" : null,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDropdownField(String label, String? selectedValue, List<String> items, Function(String?) onChanged) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text("$label: *", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black)),
-          const SizedBox(height: 5),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(5)),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: selectedValue,
-                hint: Text("Pilih $label", style: const TextStyle(fontSize: 13, color: Colors.grey)),
-                isExpanded: true,
-                items: items.map((e) => DropdownMenuItem(value: e, child: Text(e, style: const TextStyle(fontSize: 13)))).toList(),
-                onChanged: onChanged,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 0,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(5),
+                borderSide: BorderSide.none,
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDateField(String label, DateTime? date, VoidCallback onTap) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text("$label: *", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black)),
-          const SizedBox(height: 5),
-          GestureDetector(
-            onTap: onTap,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(5)),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    date == null ? "Value" : DateFormat('dd/MM/yyyy').format(date),
-                    style: TextStyle(fontSize: 13, color: date == null ? Colors.grey : Colors.black),
-                  ),
-                  const Icon(Icons.calendar_month, size: 18, color: Colors.grey),
-                ],
-              ),
-            ),
+            validator: (value) => value!.isEmpty ? 'Wajib diisi' : null,
           ),
         ],
       ),
